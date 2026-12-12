@@ -136,7 +136,7 @@ jobs:
           version=$(cat preservation/version.txt)
           python offline/release_notes.py > preservation/release-notes.md
           (cd preservation && sha256sum *.apk *.tar.gz > SHA256SUMS)
-          gh release create "offline-$version" preservation/*.apk preservation/*.tar.gz preservation/SHA256SUMS preservation/apk-audit.json preservation/signature.txt preservation/alignment.txt --target "$(git rev-parse HEAD)" --title "Peanuts Native Offline $version" --prerelease --notes-file preservation/release-notes.md
+          gh release create --repo "$GITHUB_REPOSITORY" "offline-$version" preservation/*.apk preservation/*.tar.gz preservation/SHA256SUMS preservation/apk-audit.json preservation/signature.txt preservation/alignment.txt --target "$(git rev-parse HEAD)" --title "Peanuts Native Offline $version" --prerelease --notes-file preservation/release-notes.md
       - uses: actions/upload-artifact@v4
         if: always() && steps.sync.outputs.needed == 'true'
         with:
