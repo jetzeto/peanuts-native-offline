@@ -1,0 +1,138 @@
+name: Offline bundled release
+on:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Rebuild even if the latest upstream release is archived
+        type: boolean
+        default: false
+  schedule:
+    - cron: '41 10 * * *'
+permissions:
+  contents: write
+concurrency:
+  group: offline-release
+  cancel-in-progress: false
+jobs:
+  bundled:
+    if: github.repository == 'jetzeto/peanuts-native-offline'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: offline
+          fetch-depth: 0
+      - name: Synchronize latest stable upstream release
+        id: sync
+        env:
+          FORCE: ${{ inputs.force || false }}
+        run: |
+          set -euo pipefail
+          git config user.name jetzeto
+          git config user.email 112895749+jetzeto@users.noreply.github.com
+          git remote add upstream https://github.com/igawa6/peanuts-native.git
+          git fetch upstream main --tags
+          tag=$(gh api repos/igawa6/peanuts-native/releases/latest --jq .tag_name)
+          upstream=$(git rev-parse "$tag^{commit}")
+          if [ "$FORCE" != true ] && gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].body' | grep -qF "Upstream commit: $upstream"; then
+            echo 'needed=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git merge --no-edit "$upstream"
+          sh peanuts/scripts/check-publish.sh
+          git push origin HEAD:offline
+          echo "upstream=$upstream" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo 'needed=true' >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v4
+        if: steps.sync.outputs.needed == 'true'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        if: steps.sync.outputs.needed == 'true'
+        with:
+          python-version: '3.14'
+      - uses: actions/setup-dotnet@v4
+        if: steps.sync.outputs.needed == 'true'
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install build dependencies
+        if: steps.sync.outputs.needed == 'true'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y zsh ninja-build cmake clang libz-dev zip
+          python -m pip install fonttools capstone lz4 PyYAML
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      - name: Build and verify source-only kit archives
+        if: steps.sync.outputs.needed == 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p preservation
+          cd android/app
+          bash gradlew nxKits -PnxApp=peanuts -PnxKits=bundled -PnxPackEngine=fake --console=plain
+          cd ../..
+          python peanuts/scripts/kits.py verify android/app/build/nxkits --complete
+          python peanuts/scripts/kits.py mods build preservation/mod-kits
+          python peanuts/scripts/kits.py mods verify preservation/mod-kits
+          cp -a android/app/build/nxkits preservation/build-kits
+          cp LICENSE android/NOTICE.md preservation/
+          git archive --format=tar.gz HEAD -o preservation/peanuts-offline-source.tar.gz
+          tar -czf preservation/kits-and-notices.tar.gz -C preservation build-kits mod-kits LICENSE NOTICE.md
+      - name: Kit loader regression tests
+        if: steps.sync.outputs.needed == 'true'
+        run: python -m unittest discover -s peanuts/tests -p 'test_*kits*.py'
+      - name: Build real on-device converter
+        if: steps.sync.outputs.needed == 'true'
+        run: |
+          set -euo pipefail
+          zsh peanuts/scripts/ondevice-stage.sh "$RUNNER_TEMP/peanuts-engine" all 2>&1 | tee native-engine.log
+      - name: Build signed bundled APK
+        if: steps.sync.outputs.needed == 'true'
+        env:
+          KEYSTORE: ${{ secrets.PEANUTS_KEYSTORE }}
+          NX_SIGN_PASS: ${{ secrets.PEANUTS_SIGN_PASS }}
+          NX_SIGN_ALIAS: peanutsoffline
+        run: |
+          set -euo pipefail
+          test -n "$KEYSTORE" && test -n "$NX_SIGN_PASS"
+          export NX_SIGN_STORE="$RUNNER_TEMP/offline-signing.p12"
+          trap 'rm -f "$NX_SIGN_STORE"' EXIT
+          printf '%s' "$KEYSTORE" | base64 --decode > "$NX_SIGN_STORE"
+          chmod 600 "$NX_SIGN_STORE"
+          version="$(cat peanuts/VERSION)-offline.$GITHUB_RUN_NUMBER"
+          cd android/app
+          bash gradlew apk -PnxApp=peanuts -PnxAppId=peanutsoffline '-PnxLabel=Peanuts Native Offline' -PnxRelease=true -PnxKits=bundled -PnxModKits=true -PnxNextendo=false -PnxPackEngine=native -PnxPackStage="$RUNNER_TEMP/peanuts-engine/stage" -PnxVersion="$version" -PnxVersionCode="$((1000000000 + GITHUB_RUN_NUMBER))" --console=plain 2>&1 | tee ../../apk-build.log
+          cd ../..
+          cp android/app/out/*.apk preservation/
+          python offline/audit_apk.py preservation/*.apk > preservation/apk-audit.json
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs preservation/*.apk | tee preservation/signature.txt
+          grep -qi "$(cat offline/signing-sha256.txt)" preservation/signature.txt
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 -v 4 preservation/*.apk > preservation/alignment.txt
+          printf '%s\n' "$version" > preservation/version.txt
+      - name: Publish immutable preservation release
+        if: steps.sync.outputs.needed == 'true'
+        env:
+          UPSTREAM_COMMIT: ${{ steps.sync.outputs.upstream }}
+          UPSTREAM_TAG: ${{ steps.sync.outputs.tag }}
+        run: |
+          set -euo pipefail
+          version=$(cat preservation/version.txt)
+          python offline/release_notes.py > preservation/release-notes.md
+          (cd preservation && sha256sum *.apk *.tar.gz > SHA256SUMS)
+          gh release create "offline-$version" preservation/*.apk preservation/*.tar.gz preservation/SHA256SUMS preservation/apk-audit.json preservation/signature.txt preservation/alignment.txt --target "$(git rev-parse HEAD)" --title "Peanuts Native Offline $version" --prerelease --notes-file preservation/release-notes.md
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.sync.outputs.needed == 'true'
+        with:
+          name: offline-build-${{ github.run_number }}
+          retention-days: 90
+          if-no-files-found: warn
+          path: |
+            preservation/
+            native-engine.log
+            apk-build.log
