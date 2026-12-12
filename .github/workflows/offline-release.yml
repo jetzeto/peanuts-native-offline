@@ -32,7 +32,7 @@ jobs:
         run: |
           set -euo pipefail
           git config user.name jetzeto
-          git config user.email 112895749+jetzeto@users.noreply.github.com
+          git config user.email 125776758+jetzeto@users.noreply.github.com
           git remote add upstream https://github.com/igawa6/peanuts-native.git
           git fetch upstream main --tags
           tag=$(gh api repos/igawa6/peanuts-native/releases/latest --jq .tag_name)
@@ -80,7 +80,7 @@ jobs:
           set -euo pipefail
           mkdir -p preservation
           cd android/app
-          bash gradlew nxKits -PnxApp=peanuts -PnxKits=bundled -PnxPackEngine=fake --console=plain
+          bash gradlew nxKits -PnxVersion="$(cat ../../peanuts/VERSION)" -PnxApp=peanuts -PnxKits=bundled -PnxPackEngine=fake --console=plain
           cd ../..
           python peanuts/scripts/kits.py verify android/app/build/nxkits --complete --allow-dev-seeds
           python peanuts/scripts/kits.py mods build preservation/mod-kits
