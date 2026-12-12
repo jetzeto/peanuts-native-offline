@@ -1,3 +1,5 @@
+> **Offline fork:** bundled builds, signing, archives and limitations are documented in [offline/README.md](offline/README.md). Original upstream documentation follows.
+
 <h1 align="center">Peanuts Native</h1>
 
 <p align="center">

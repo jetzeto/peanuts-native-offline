@@ -17,6 +17,9 @@ with zipfile.ZipFile(apk) as z:
     with zipfile.ZipFile(io.BytesIO(z.read(tools_name))) as tools:
         missing = [g for g in games if not any('dm/games/' + g + '/' in n for n in tools.namelist())]
         assert not missing, 'Missing bundled game data: ' + repr(missing)
+    assert all('assets/profiles/' + g + '.profile.bin' in names for g in games), 'Missing runtime profiles'
+    with zipfile.ZipFile(io.BytesIO(z.read('assets/pack/python.zip'))) as python_home:
+        assert 'bin/nxpack_worker' in python_home.namelist(), 'Missing native conversion worker'
     required = ['libpython3.14.so', 'libnxpack.so', 'libdmsh_xlate.so', 'libSPIRV-Tools-shared.so', 'libzbicdec.so', 'libcra.so', 'libdmsh_spvn.so', 'libdmsh_rwspin.so', 'libunoodle.so']
     for lib in required:
         assert 'lib/arm64-v8a/' + lib in names, 'Missing native converter ' + lib

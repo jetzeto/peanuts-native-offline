@@ -93,7 +93,9 @@ jobs:
         id: kit_tests
         continue-on-error: true
         if: steps.sync.outputs.needed == 'true'
-        run: python -m unittest discover -s peanuts/tests -p 'test_*kits*.py'
+        run: |
+          set -o pipefail
+          python -m unittest discover -s peanuts/tests -p 'test_*kits*.py' 2>&1 | tee kit-tests.log
       - name: Build real on-device converter
         if: steps.sync.outputs.needed == 'true'
         run: |
@@ -121,6 +123,8 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs preservation/*.apk | tee preservation/signature.txt
           grep -qi "$(cat offline/signing-sha256.txt)" preservation/signature.txt
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 -v 4 preservation/*.apk > preservation/alignment.txt
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging preservation/*.apk > preservation/package.txt
+          grep -q "dev.nxnative.android.peanutsoffline" preservation/package.txt
           printf '%s\n' "$version" > preservation/version.txt
       - name: Publish immutable preservation release
         if: steps.sync.outputs.needed == 'true' && steps.kit_tests.outcome == 'success'
@@ -143,3 +147,4 @@ jobs:
             preservation/
             native-engine.log
             apk-build.log
+            kit-tests.log
