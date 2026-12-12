@@ -95,7 +95,7 @@ jobs:
         if: steps.sync.outputs.needed == 'true'
         run: |
           set -o pipefail
-          python -m unittest discover -s peanuts/tests -p 'test_*kits*.py' 2>&1 | tee kit-tests.log
+          sudo unshare --net -- env "PATH=$PATH" "JAVA_HOME=$JAVA_HOME" "$(command -v python)" -m unittest discover -s peanuts/tests -p 'test_*kits*.py' 2>&1 | tee kit-tests.log
       - name: Build real on-device converter
         if: steps.sync.outputs.needed == 'true'
         run: |
@@ -148,3 +148,6 @@ jobs:
             native-engine.log
             apk-build.log
             kit-tests.log
+      - name: Report failed regression gate
+        if: always() && steps.kit_tests.outcome == 'failure'
+        run: exit 1

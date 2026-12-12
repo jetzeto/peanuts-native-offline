@@ -68,3 +68,8 @@ The original strict default remains unchanged for builds that omit the property.
 Kit regression failures are recorded without preventing a diagnostic APK attempt.
 Such failures block automatic release publication; inspect the run's artifacts for
 the attempted APK and logs. No broken test is silently reclassified as passing.
+
+The kit regression suite runs in an isolated Linux network namespace with no
+network interfaces other than the namespace's inactive loopback. These synthetic
+tests exercise kit handling without a network; they do not replace the Android
+airplane-mode conversion and gameplay test described above.
