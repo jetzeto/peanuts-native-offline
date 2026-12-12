@@ -55,3 +55,16 @@ publishing game data or keys. No physical-device success is claimed yet.
 
 Root source is MIT; the full APK is a GPL-3.0-or-later aggregate. See `android/NOTICE.md`
 and component licenses. Original developer credits and notices are unchanged.
+
+## Public-source build differences
+
+Upstream release builds require private captured prewarm seeds. This fork adds one
+Gradle property, `nxRequireReleaseSeeds=false`, which permits an empty cache when
+those private inputs are absent, as upstream already does for development builds.
+It does not disable release signing or use a fake converter. Available seeds still
+must match upstream's digest. Cold-start performance may differ from official APKs.
+The original strict default remains unchanged for builds that omit the property.
+
+Kit regression failures are recorded without preventing a diagnostic APK attempt.
+Such failures block automatic release publication; inspect the run's artifacts for
+the attempted APK and logs. No broken test is silently reclassified as passing.

@@ -60,6 +60,8 @@ jobs:
         if: steps.sync.outputs.needed == 'true'
         with:
           dotnet-version: '10.0.x'
+      - uses: android-actions/setup-android@v3
+        if: steps.sync.outputs.needed == 'true'
       - name: Install build dependencies
         if: steps.sync.outputs.needed == 'true'
         run: |
@@ -77,7 +79,7 @@ jobs:
           cd android/app
           bash gradlew nxKits -PnxApp=peanuts -PnxKits=bundled -PnxPackEngine=fake --console=plain
           cd ../..
-          python peanuts/scripts/kits.py verify android/app/build/nxkits --complete
+          python peanuts/scripts/kits.py verify android/app/build/nxkits --complete --allow-dev-seeds
           python peanuts/scripts/kits.py mods build preservation/mod-kits
           python peanuts/scripts/kits.py mods verify preservation/mod-kits
           cp -a android/app/build/nxkits preservation/build-kits
@@ -85,6 +87,8 @@ jobs:
           git archive --format=tar.gz HEAD -o preservation/peanuts-offline-source.tar.gz
           tar -czf preservation/kits-and-notices.tar.gz -C preservation build-kits mod-kits LICENSE NOTICE.md
       - name: Kit loader regression tests
+        id: kit_tests
+        continue-on-error: true
         if: steps.sync.outputs.needed == 'true'
         run: python -m unittest discover -s peanuts/tests -p 'test_*kits*.py'
       - name: Build real on-device converter
@@ -107,7 +111,7 @@ jobs:
           chmod 600 "$NX_SIGN_STORE"
           version="$(cat peanuts/VERSION)-offline.$GITHUB_RUN_NUMBER"
           cd android/app
-          bash gradlew apk -PnxApp=peanuts -PnxAppId=peanutsoffline '-PnxLabel=Peanuts Native Offline' -PnxRelease=true -PnxKits=bundled -PnxModKits=true -PnxNextendo=false -PnxPackEngine=native -PnxPackStage="$RUNNER_TEMP/peanuts-engine/stage" -PnxVersion="$version" -PnxVersionCode="$((1000000000 + GITHUB_RUN_NUMBER))" --console=plain 2>&1 | tee ../../apk-build.log
+          bash gradlew apk -PnxApp=peanuts -PnxAppId=peanutsoffline '-PnxLabel=Peanuts Native Offline' -PnxRelease=true -PnxRequireReleaseSeeds=false -PnxKits=bundled -PnxModKits=true -PnxNextendo=false -PnxPackEngine=native -PnxPackStage="$RUNNER_TEMP/peanuts-engine/stage" -PnxVersion="$version" -PnxVersionCode="$((1000000000 + GITHUB_RUN_NUMBER))" --console=plain 2>&1 | tee ../../apk-build.log
           cd ../..
           cp android/app/out/*.apk preservation/
           python offline/audit_apk.py preservation/*.apk > preservation/apk-audit.json
@@ -116,7 +120,7 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 -v 4 preservation/*.apk > preservation/alignment.txt
           printf '%s\n' "$version" > preservation/version.txt
       - name: Publish immutable preservation release
-        if: steps.sync.outputs.needed == 'true'
+        if: steps.sync.outputs.needed == 'true' && steps.kit_tests.outcome == 'success'
         env:
           UPSTREAM_COMMIT: ${{ steps.sync.outputs.upstream }}
           UPSTREAM_TAG: ${{ steps.sync.outputs.tag }}

@@ -830,7 +830,9 @@ if (nxGenericHost) {
             [(title): seed]
         }
         inputs.file(manifest)
-        inputs.property('requireReleaseSeeds', nxRelease || !seedDir.isEmpty())
+        // Offline distribution: private captured caches are optional; missing caches start empty.
+        def requireReleaseSeeds = providers.gradleProperty('nxRequireReleaseSeeds').getOrElse("$nxRelease").toBoolean()
+        inputs.property('requireReleaseSeeds', requireReleaseSeeds || !seedDir.isEmpty())
         inputs.files(releaseSeeds.values().findAll { it.isFile() })
         outputs.dir(genDir)
         doLast {
@@ -855,7 +857,7 @@ if (nxGenericHost) {
                     def digest = java.security.MessageDigest.getInstance('SHA-256').digest(bytes).encodeHex().toString()
                     if (digest != expectedSeeds[g]) throw new GradleException("Prewarm seed for $g has SHA-256 $digest, expected ${expectedSeeds[g]}")
                     output.bytes = bytes
-                } else if (seed != null && (nxRelease || seedDir)) {
+                } else if (seed != null && (requireReleaseSeeds || seedDir)) {
                     throw new GradleException("Missing release prewarm seed for $g. Set PN_PREWARM_SEEDS to the folder containing ${g}.seed")
                 } else {
                     run(['seed', g, output.path])
